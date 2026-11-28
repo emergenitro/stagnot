@@ -6,28 +6,31 @@ export const metadata = { title: "Sign in" };
 export default function LoginPage() {
   return (
     <main className="auth">
-      <section className="auth-side">
-        <div className="ripples" aria-hidden="true">
-          <span /><span /><span /><span />
+      <header className="auth-top">
+        <div className="wrap">
+          <span className="brand"><Logo /> Stagnot</span>
         </div>
-        <span className="brand" data-enter>
-          <Logo inverted /> Stagnot
-        </span>
-        <div data-enter="2" style={{ position: "relative" }}>
-          <h1>Standing water, watched.</h1>
-          <p>
-            Stagnot tracks how long water sits in your vases and plant trays. It warns you when it is time to
-            change it, and the tray drains itself before Aedes mosquitoes can breed.
-          </p>
+      </header>
+      <section className="auth-body">
+        <div className="wrap auth-grid">
+          <div className="auth-copy" data-enter>
+            <h1>Standing water, watched.</h1>
+            <p>
+              Stagnot tracks how long water sits in your vases and plant trays. It tells you when to change it,
+              and the tray drains itself before mosquitoes can breed.
+            </p>
+          </div>
+          <div className="auth-card" data-enter="2">
+            <LoginForm />
+          </div>
         </div>
-        <div className="fact" data-enter="3">
+      </section>
+      <footer className="auth-foot">
+        <div className="wrap fact">
           <b>&lt;1 day</b>
           <span>for an Aedes egg to hatch into a larva in the right conditions. NEA says to clear vases and plant plates on alternate days.</span>
         </div>
-      </section>
-      <section className="auth-main">
-        <LoginForm />
-      </section>
+      </footer>
     </main>
   );
 }

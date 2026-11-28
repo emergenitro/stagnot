@@ -29,14 +29,14 @@ export default async function Dashboard() {
       <div className="page-head" data-enter>
         <div>
           <h1>Your water spots</h1>
-          <p>Every vase and tray, how long its water has sat, and what Stagnot decided to do about it.</p>
+          <p>Every vase and tray, how long its water has sat, and what Stagnot did about it.</p>
         </div>
         <LiveRefresh />
       </div>
 
       {list.length === 0 ? (
         <div className="card empty" data-enter="2">
-          <div className="ring"><Logo size={48} /></div>
+          <div className="empty-mark"><Logo size={48} /></div>
           <h2>No devices yet</h2>
           <p>Power on a Stagnot sensor. It shows a 6-character pairing code in the serial monitor. Enter it to add the device here.</p>
           <Link href="/pair" className="btn btn-primary">Add a device</Link>

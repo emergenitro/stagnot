@@ -50,7 +50,7 @@ export function LoginForm() {
 
   if (step === "code") {
     return (
-      <form className="auth-form form-grid" onSubmit={verify} data-enter>
+      <form className="form-grid" onSubmit={verify} data-enter>
         <div>
           <h2>Check your email</h2>
           <p className="muted" style={{ margin: "6px 0 0" }}>
@@ -91,11 +91,8 @@ export function LoginForm() {
   }
 
   return (
-    <form className="auth-form form-grid" onSubmit={sendCode} data-enter>
-      <div>
-        <h2>Sign in to Stagnot</h2>
-        <p className="muted" style={{ margin: "6px 0 0" }}>No password. We email you a code.</p>
-      </div>
+    <form className="form-grid" onSubmit={sendCode} data-enter>
+      <h2>Sign in</h2>
       <div className="field">
         <label htmlFor="email">Email</label>
         <input
