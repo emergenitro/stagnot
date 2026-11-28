@@ -1,48 +1,75 @@
 /*
-  Stagnot node: one firmware for vase watchers and self-draining trays.
+  Stagnot node firmware for the ESP32-S3-DevKitC-1.
 
-  Board: ESP32S3 Dev Module (Tools > USB CDC On Boot: Enabled to see Serial over USB).
-  Libraries (Library Manager): ArduinoJson (Benoit Blanchon), ESP32Servo (Kevin Harrington).
+  Arduino IDE setup
+    Board:    "ESP32S3 Dev Module" (esp32 by Espressif, core 3.x)
+    Tools:    USB CDC On Boot -> Enabled   (so Serial shows up over the USB port)
+    Libraries (Library Manager): ArduinoJson by Benoit Blanchon (v7), ESP32Servo by Kevin Harrington (v3+)
 
-  Loop: read the probe every second (debounced). Report to the hub when the state changes or when the
-  hub's next_check_sec runs out. The hub decides everything; this board only senses, beeps and drains.
+  Set WIFI_SSID, WIFI_PASSWORD and DEVICE_ID in config.h. The device key is generated on first boot
+  and kept in flash, so nothing else needs setting.
+
+  Onboard RGB LED
+    blue blink   waiting to be claimed (pairing code is in the Serial Monitor at 115200)
+    green        dry
+    teal         water present, safe
+    amber        change due
+    red          breeding risk
+    purple       draining
+    white blink  no Wi-Fi / hub unreachable
+
+  Press the BOOT button any time to test the valve without the hub.
 */
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <Preferences.h>
 #include <ArduinoJson.h>
 #include <ESP32Servo.h>
 #include "config.h"
 
-Servo valve;
-bool isTray = false;
+#ifndef RGB_BUILTIN
+#define RGB_BUILTIN 48          // DevKitC-1 v1.0 uses GPIO 48, v1.1 uses GPIO 38
+#endif
+#define BOOT_BUTTON 0
 
-bool wet = false;            // debounced state
-int agree = 0;               // consecutive readings that disagree with `wet`
+Servo valve;
+Preferences prefs;
+String deviceKey;
+bool isTray = false;
+bool analogProbe = false;
+
+bool wet = false;
+int flipCount = 0;
+int lastRaw = 0;
+
 uint32_t lastReport = 0;
 uint32_t checkEveryMs = 30000;
-String risk = "dry";
+bool hubOk = false;
 bool claimed = true;
-String pairingCode = "";
+String risk = "dry";
+String pairingCode;
 uint32_t lastBeep = 0;
-int threshold = WET_THRESHOLD;
 
-// ---------- sensing ----------
-int readProbe(int pin) {
-#if defined(PROBE_TOUCH)
-  uint32_t sum = 0;
-  for (int i = 0; i < 4; i++) sum += touchRead(pin);
-  return sum / 4;
+// ---------- LED ----------
+void rgb(uint8_t r, uint8_t g, uint8_t b) {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  rgbLedWrite(RGB_BUILTIN, r, g, b);
 #else
-  digitalWrite(PROBE_DRIVE_PIN, HIGH);
-  delay(5);
-  int v = analogRead(pin);
-  digitalWrite(PROBE_DRIVE_PIN, LOW);   // off between readings so the electrodes do not corrode
-  return v;
+  neopixelWrite(RGB_BUILTIN, r, g, b);
 #endif
 }
 
-// ---------- outputs ----------
+void showState() {
+  bool blinkOn = (millis() / 500) % 2;
+  if (!hubOk)            { blinkOn ? rgb(20, 20, 20) : rgb(0, 0, 0); return; }
+  if (!claimed)          { blinkOn ? rgb(0, 0, 40) : rgb(0, 0, 0); return; }
+  if (risk == "danger")  { rgb(50, 0, 0); return; }
+  if (risk == "due")     { rgb(45, 18, 0); return; }
+  if (wet)               { rgb(0, 25, 25); return; }
+  rgb(0, 30, 0);
+}
+
 void beep(int ms) {
   if (BUZZER_PIN < 0) return;
   digitalWrite(BUZZER_PIN, HIGH);
@@ -50,59 +77,82 @@ void beep(int ms) {
   digitalWrite(BUZZER_PIN, LOW);
 }
 
-void led(bool on) {
-  if (LED_PIN >= 0) digitalWrite(LED_PIN, on ? HIGH : LOW);
+// ---------- probe ----------
+// The pull-up is only on while reading, so the copper isn't under constant current (less corrosion).
+bool readWet(int &raw) {
+  pinMode(PROBE_PIN, INPUT_PULLUP);
+  delay(2);
+  bool isWet;
+  if (analogProbe) {
+    raw = analogRead(PROBE_PIN);
+    isWet = raw < WET_BELOW;
+  } else {
+    raw = digitalRead(PROBE_PIN);          // 1 = dry (pulled up), 0 = water pulling it to GND
+    isWet = raw == LOW;
+  }
+  pinMode(PROBE_PIN, INPUT);
+  return isWet;
 }
 
+// ---------- valve ----------
 void drain() {
-  Serial.println("Draining: valve open");
+  Serial.println("Valve: open");
+  rgb(30, 0, 40);
   valve.write(SERVO_OPEN_DEG);
   delay(DRAIN_OPEN_MS);
   valve.write(SERVO_CLOSED_DEG);
-  Serial.println("Valve closed");
+  delay(400);
+  Serial.println("Valve: closed");
 }
 
 // ---------- network ----------
 void ensureWifi() {
   if (WiFi.status() == WL_CONNECTED) return;
-  Serial.printf("Wi-Fi: joining %s", WIFI_SSID);
+  Serial.printf("Wi-Fi: joining \"%s\"", WIFI_SSID);
   WiFi.mode(WIFI_STA);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   for (int i = 0; i < 40 && WiFi.status() != WL_CONNECTED; i++) {
     delay(250);
     Serial.print(".");
   }
-  Serial.println(WiFi.status() == WL_CONNECTED ? " ok" : " failed");
+  if (WiFi.status() == WL_CONNECTED) Serial.printf(" ok, IP %s\n", WiFi.localIP().toString().c_str());
+  else Serial.println(" failed (check the name/password, and that it's 2.4 GHz)");
 }
 
-bool postJson(const char* path, JsonDocument& body, JsonDocument& reply) {
+int postJson(const char *path, JsonDocument &body, JsonDocument &reply) {
   ensureWifi();
-  if (WiFi.status() != WL_CONNECTED) return false;
+  if (WiFi.status() != WL_CONNECTED) return -1;
+
   WiFiClientSecure client;
-  client.setInsecure();   // hackathon shortcut: skips certificate checks
+  client.setInsecure();                    // hackathon shortcut: skip certificate checks
   HTTPClient http;
-  http.setTimeout(10000);
-  if (!http.begin(client, String(HUB_URL) + path)) return false;
+  http.setTimeout(12000);
+  if (!http.begin(client, String(HUB_URL) + path)) return -1;
   http.addHeader("Content-Type", "application/json");
-  http.addHeader("x-device-key", DEVICE_KEY);
+  http.addHeader("x-device-key", deviceKey);
+
   String out;
   serializeJson(body, out);
   int code = http.POST(out);
-  String res = http.getString();
+  String res = code > 0 ? http.getString() : "";
   http.end();
+
   if (code <= 0) {
-    Serial.printf("POST %s failed: %s\n", path, http.errorToString(code).c_str());
-    return false;
+    Serial.printf("POST %s failed: %s\n", path, HTTPClient::errorToString(code).c_str());
+    return -1;
   }
   if (deserializeJson(reply, res)) {
-    Serial.printf("POST %s -> %d, bad JSON: %s\n", path, code, res.c_str());
-    return false;
+    Serial.printf("POST %s -> %d, not JSON: %s\n", path, code, res.substring(0, 120).c_str());
+    return code;
   }
   if (code >= 300) {
-    Serial.printf("POST %s -> %d: %s\n", path, code, reply["error"] | "error");
-    return false;
+    Serial.printf("POST %s -> %d: %s\n", path, code, (const char *)(reply["error"] | "error"));
+    if (code == 401) {
+      Serial.println("  The hub already knows this DEVICE_ID with a different key.");
+      Serial.println("  Pick a new DEVICE_ID in config.h, or ask for the old device to be deleted.");
+    }
   }
-  return true;
+  return code;
 }
 
 void ack(long commandId, bool ok) {
@@ -113,113 +163,125 @@ void ack(long commandId, bool ok) {
   postJson("/api/device/ack", body, reply);
 }
 
-void report(int raw, int level) {
+void report() {
   JsonDocument body, reply;
   body["device_id"] = DEVICE_ID;
   body["type"] = DEVICE_TYPE;
   body["water"] = wet;
-  body["raw"] = raw;
-  if (level >= 0) body["level"] = level;
-  body["uptime_s"] = millis() / 1000;
+  body["raw"] = lastRaw;
 
   lastReport = millis();
-  if (!postJson("/api/device/readings", body, reply)) {
-    checkEveryMs = 15000;   // retry sooner
+  int code = postJson("/api/device/readings", body, reply);
+  hubOk = code >= 200 && code < 300;
+  if (!hubOk) {
+    checkEveryMs = 15000;                  // try again sooner
     return;
   }
 
-  risk = String((const char*)(reply["risk"] | "dry"));
+  risk = (const char *)(reply["risk"] | "dry");
   claimed = reply["claimed"] | true;
-  pairingCode = String((const char*)(reply["pairing_code"] | ""));
+  pairingCode = (const char *)(reply["pairing_code"] | "");
   checkEveryMs = (uint32_t)(reply["next_check_sec"] | 300) * 1000UL;
-  Serial.printf("Hub: risk=%s hours=%.2f next=%lus\n", risk.c_str(), (float)(reply["hours"] | 0.0), checkEveryMs / 1000);
-  if (!claimed) Serial.printf(">>> Pairing code: %s  (enter it at %s/pair)\n", pairingCode.c_str(), HUB_URL);
+
+  Serial.printf("Hub: %s, risk=%s, water for %.2f h, next check in %lus\n",
+                wet ? "WET" : "dry", risk.c_str(), (float)(reply["hours"] | 0.0), checkEveryMs / 1000);
+  if (!claimed) {
+    Serial.println("==================================================");
+    Serial.printf("  Pairing code: %s\n", pairingCode.c_str());
+    Serial.printf("  Enter it at %s/pair\n", HUB_URL);
+    Serial.println("==================================================");
+  }
 
   JsonVariant cmd = reply["command"];
   if (!cmd.isNull()) {
-    String kind = cmd["kind"] | "";
+    String kind = (const char *)(cmd["kind"] | "");
     long id = cmd["id"] | 0L;
+    Serial.printf("Command from hub: %s (#%ld)\n", kind.c_str(), id);
     if (kind == "drain" && isTray) {
       beep(80);
       drain();
       ack(id, true);
-      lastReport = 0;   // report right away so the hub sees the tray is dry
+      lastReport = 0;                      // report straight away so the hub sees the tray go dry
     } else {
       ack(id, false);
     }
   }
 }
 
-// ---------- main ----------
+// ---------- setup / loop ----------
+void loadKey() {
+  prefs.begin("stagnot", false);
+  deviceKey = prefs.getString("key", "");
+  if (deviceKey.length() < 16) {
+    char buf[33];
+    for (int i = 0; i < 16; i++) sprintf(buf + i * 2, "%02x", (uint8_t)esp_random());
+    deviceKey = String(buf);
+    prefs.putString("key", deviceKey);
+    Serial.println("Generated a new device key (saved in flash).");
+  }
+  prefs.end();
+}
+
 void setup() {
   Serial.begin(115200);
-  delay(400);
-  isTray = String(DEVICE_TYPE) == "tray";
-  Serial.printf("\nStagnot node %s (%s)\n", DEVICE_ID, DEVICE_TYPE);
+  delay(1500);                             // give USB serial a moment to connect
+  Serial.printf("\n\nStagnot node \"%s\" (%s)\n", DEVICE_ID, DEVICE_TYPE);
 
+  isTray = String(DEVICE_TYPE) == "tray";
+  analogProbe = digitalPinToAnalogChannel(PROBE_PIN) >= 0;
+  Serial.printf("Probe on GPIO %d, read as %s\n", PROBE_PIN, analogProbe ? "analog" : "digital (wet/dry)");
+
+  pinMode(BOOT_BUTTON, INPUT_PULLUP);
   if (BUZZER_PIN >= 0) pinMode(BUZZER_PIN, OUTPUT);
-  if (LED_PIN >= 0) pinMode(LED_PIN, OUTPUT);
-#if defined(PROBE_RESISTIVE)
-  pinMode(PROBE_DRIVE_PIN, OUTPUT);
-  digitalWrite(PROBE_DRIVE_PIN, LOW);
   analogReadResolution(12);
-#endif
+  rgb(0, 0, 0);
 
   if (isTray) {
+    ESP32PWM::allocateTimer(0);
     valve.setPeriodHertz(50);
     valve.attach(SERVO_PIN, 500, 2400);
     valve.write(SERVO_CLOSED_DEG);
   }
 
-#if defined(PROBE_TOUCH)
-  if (AUTO_CALIBRATE) {
-    uint32_t sum = 0;
-    for (int i = 0; i < 20; i++) { sum += touchRead(PROBE_PIN); delay(20); }
-    threshold = (sum / 20) * 110 / 100;
-    Serial.printf("Calibrated: dry baseline %lu, wet threshold %d\n", sum / 20, threshold);
-  }
-#endif
-
+  loadKey();
   ensureWifi();
-  beep(60);
-  int raw = readProbe(PROBE_PIN);
-  wet = raw > threshold;
-  report(raw, -1);
+  wet = readWet(lastRaw);
+  report();
 }
 
 void loop() {
-  int raw = readProbe(PROBE_PIN);
-  bool now = raw > threshold;
-
-  int level = -1;
-  if (PROBE_HIGH_PIN >= 0) {
-    bool high = readProbe(PROBE_HIGH_PIN) > threshold;
-    level = high ? 100 : (now ? 50 : 0);
-  }
+  int raw;
+  bool now = readWet(raw);
+  lastRaw = raw;
 
   // Debounce: 3 readings in a row before the state flips.
   if (now != wet) {
-    if (++agree >= 3) {
+    if (++flipCount >= 3) {
       wet = now;
-      agree = 0;
-      Serial.printf("State: %s (raw %d)\n", wet ? "WET" : "DRY", raw);
-      lastReport = 0;   // tell the hub now
+      flipCount = 0;
+      Serial.printf("State changed: %s (raw %d)\n", wet ? "WET" : "DRY", raw);
+      lastReport = 0;                      // tell the hub now
     }
   } else {
-    agree = 0;
+    flipCount = 0;
   }
 
   static uint32_t lastPrint = 0;
-  if (millis() - lastPrint > 1000) {
+  if (millis() - lastPrint > 2000) {
     lastPrint = millis();
-    Serial.printf("raw=%d threshold=%d %s\n", raw, threshold, wet ? "WET" : "dry");
+    Serial.printf("probe raw=%d -> %s\n", raw, wet ? "WET" : "dry");
   }
 
-  if (lastReport == 0 || millis() - lastReport >= checkEveryMs) report(raw, level);
+  // BOOT button: local valve test.
+  if (isTray && digitalRead(BOOT_BUTTON) == LOW) {
+    Serial.println("BOOT pressed: test drain");
+    drain();
+    while (digitalRead(BOOT_BUTTON) == LOW) delay(10);
+  }
 
-  // Local nudges: LED on while water sits; beeps on a vase that is due or at risk.
-  led(wet);
-  if (!claimed && millis() - lastBeep > 1000) { led(true); delay(50); led(wet); lastBeep = millis(); }
+  if (lastReport == 0 || millis() - lastReport >= checkEveryMs) report();
+
+  showState();
   if (!isTray && risk == "due" && millis() - lastBeep > 60000) { beep(120); lastBeep = millis(); }
   if (risk == "danger" && millis() - lastBeep > 15000) { beep(120); delay(120); beep(120); lastBeep = millis(); }
 

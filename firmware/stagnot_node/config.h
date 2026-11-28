@@ -1,42 +1,27 @@
-// ===== Stagnot node config: edit this file per board =====
+// ===== Stagnot node config. These three are all you need to set. =====
 #pragma once
 
-// Wi-Fi (2.4 GHz only)
-#define WIFI_SSID     "your-wifi"
+#define WIFI_SSID     "your-wifi"       // 2.4 GHz only (the ESP32 can't see 5 GHz networks)
 #define WIFI_PASSWORD "your-password"
+#define DEVICE_ID     "tray-01"         // unique per board: letters, numbers, - or _
 
-// Hub. Use the custom domain: the *.vercel.app URL sits behind Vercel login.
-#define HUB_URL "https://stagnot.karthik.lol"
+// ----- Defaults below are already set for the ESP32-S3-DevKitC-1 tray build -----
 
-// Identity. DEVICE_ID must be unique (3-40 chars: letters, numbers, - or _).
-// DEVICE_KEY is this board's secret (8+ chars). The first board to send an ID owns it, so keep the key private.
-#define DEVICE_ID   "tray-01"
-#define DEVICE_KEY  "change-me-to-something-long"
-#define DEVICE_TYPE "tray"   // "tray" (drains itself) or "vase" (alerts only)
+#define HUB_URL     "https://stagnot.karthik.lol"
+#define DEVICE_TYPE "tray"              // "tray" drains itself, "vase" only alerts
 
-// ----- Water sensing -----
-// PROBE_TOUCH:     copper tape on the OUTSIDE of the container, wired to a touch pin. Nothing in the water, no corrosion.
-// PROBE_RESISTIVE: two bare wires/screws in the water. One goes to PROBE_DRIVE_PIN, the other to PROBE_PIN (ADC)
-//                  with a 100k resistor from PROBE_PIN to GND. Only powered for a few ms per reading.
-#define PROBE_TOUCH
-// #define PROBE_RESISTIVE
+// Water probe: two copper tape strips. One wire to GND, the other to PROBE_PIN.
+// Water bridges the strips and pulls the pin low.
+// GPIO 21 works: read as digital, wet/dry only. If you move to an ADC pin (GPIO 1-10, e.g. 4) you get a
+// tunable reading, but add a 100k resistor from that pin to 3V3, since the internal pull-up drops out in analog mode.
+#define PROBE_PIN        21
+#define WET_BELOW        2800           // ADC pins only: raw below this = wet (dry reads ~4095). Tune from Serial.
 
-#define PROBE_PIN        4     // touch: T4 is GPIO4. resistive: any ADC1 pin.
-#define PROBE_DRIVE_PIN  5     // resistive only
-#define PROBE_HIGH_PIN  -1     // optional second probe higher up (same type) for a rough level; -1 = none
+// Servo signal on GPIO 18 (servo power on 5V and GND)
+#define SERVO_PIN        18
+#define SERVO_CLOSED_DEG 0
+#define SERVO_OPEN_DEG   30             // how far the rotary valve turns to line up the holes
+#define DRAIN_OPEN_MS    8000           // how long the valve stays open
 
-// Wet threshold. Open Serial at 115200: it prints the raw value every second.
-// Touch on the S3: value RISES with water. Set ~halfway between dry and wet.
-// Resistive: ADC value rises with water (0-4095).
-#define WET_THRESHOLD  30000
-#define AUTO_CALIBRATE true    // touch only: on boot (container DRY), threshold = dry baseline * 1.10
-
-// ----- Outputs -----
-#define BUZZER_PIN  15         // active buzzer module (HIGH = on); -1 to disable
-#define LED_PIN     2          // status LED / RGB module R pin; -1 to disable
-
-// Tray only: the micro servo that turns the rotary drain valve
-#define SERVO_PIN          16
-#define SERVO_CLOSED_DEG   10
-#define SERVO_OPEN_DEG     40
-#define DRAIN_OPEN_MS      8000
+// Optional active buzzer module; -1 = none
+#define BUZZER_PIN       -1
