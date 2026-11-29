@@ -12,11 +12,11 @@
 
 // Plate probe: two copper tape strips on the tray plate. One wire to GND, the other to PROBE_PIN.
 // Water bridges the strips and pulls the pin LOW (read as digital wet/dry with the internal pull-up).
-#define PROBE_PIN        18
+#define PROBE_PIN        41
 
 // Reservoir probe: copper tape inside the reservoir, wired the same way (GND + this pin).
 // The pump won't run when it reads dry, and stops early if it goes dry mid-pump. -1 = no reservoir probe.
-#define RESERVOIR_PIN    13
+#define RESERVOIR_PIN    18
 
 // Servo signal (servo power on 5V and GND)
 #define SERVO_PIN        2
