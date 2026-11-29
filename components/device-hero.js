@@ -4,6 +4,7 @@ import { RiskBadge, ThresholdBar, Timer, useDeviceClock } from "./status";
 import { TrayIcon, VaseIcon } from "./icons";
 import { ago } from "./device-card";
 import { useNow } from "./live";
+import { fmtInterval } from "@/lib/time";
 
 export function DeviceHero({ device, profile, pending, children }) {
   const { hours, risk } = useDeviceClock(device, profile);
@@ -29,6 +30,7 @@ export function DeviceHero({ device, profile, pending, children }) {
         <span>
           {offline ? "Offline, last" : "Online, checked in"} {ago(device.last_seen, now)}
           {device.last_level != null && <> · level {Number(device.last_level).toFixed(0)}%</>}
+          {device.has_pump && device.water_every_hours != null && <> · waters every {fmtInterval(device.water_every_hours)}</>}
         </span>
         <div style={{ display: "flex", gap: 8 }}>{children}</div>
       </div>

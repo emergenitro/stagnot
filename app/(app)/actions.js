@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
 import { createAdmin } from "@/lib/supabase/admin";
 import { code } from "@/lib/util";
+import { parseInterval } from "@/lib/time";
 
 async function requireUser() {
   const { user } = await getUser();
@@ -51,9 +52,15 @@ export async function updateDevice(id, _prev, formData) {
   const drain = hours(formData.get("drain_hours"), device.drain_hours);
   const pumpRaw = Number(formData.get("pump_seconds"));
   const pump = Number.isFinite(pumpRaw) && pumpRaw >= 0.5 && pumpRaw <= 15 ? pumpRaw : device.pump_seconds;
+  let every = device.water_every_hours;
+  if (formData.has("water_every")) {
+    const parsed = parseInterval(formData.get("water_every"));
+    if (parsed === undefined) return { error: "Water every: use something like 1d, 12h, 30m or off." };
+    every = parsed;
+  }
   await createAdmin()
     .from("devices")
-    .update({ name, alert_hours: alert, danger_hours: danger, drain_hours: drain, pump_seconds: pump, last_alert_level: 0 })
+    .update({ name, alert_hours: alert, danger_hours: danger, drain_hours: drain, pump_seconds: pump, water_every_hours: every, last_alert_level: 0 })
     .eq("id", id);
   revalidatePath(`/devices/${id}`);
   return { ok: "Saved." };
