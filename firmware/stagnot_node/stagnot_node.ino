@@ -29,6 +29,10 @@
 #include <ESP32Servo.h>
 #include "config.h"
 
+#ifndef RGB_PIN
+#define RGB_PIN 38              // onboard RGB LED: GPIO 38 on DevKitC-1 v1.1, 48 on v1.0
+#endif
+
 #define BOOT_BUTTON 0
 
 Servo valve;
