@@ -32,6 +32,8 @@
 #include <ESP32Servo.h>
 #include "config.h"
 
+#define FW_VERSION "2026-11-29 force-water"
+
 #ifndef RGB_PIN
 #define RGB_PIN 38              // onboard RGB LED: GPIO 38 on DevKitC-1 v1.1, 48 on v1.0
 #endif
@@ -239,7 +241,7 @@ void report() {
   if (!cmd.isNull()) {
     String kind = (const char *)(cmd["kind"] | "");
     long id = cmd["id"] | 0L;
-    Serial.printf("Command from hub: %s (#%ld)\n", kind.c_str(), id);
+    Serial.printf("Command from hub: %s (#%ld) [fw %s]\n", kind.c_str(), id, FW_VERSION);
     if (kind == "drain" && isTray) {
       beep(80);
       drain();
@@ -275,7 +277,7 @@ void loadKey() {
 void setup() {
   Serial.begin(115200);
   delay(1500);                             // give USB serial a moment to connect
-  Serial.printf("\n\nStagnot node \"%s\" (%s)\n", DEVICE_ID, DEVICE_TYPE);
+  Serial.printf("\n\nStagnot node \"%s\" (%s), firmware %s\n", DEVICE_ID, DEVICE_TYPE, FW_VERSION);
 
   isTray = String(DEVICE_TYPE) == "tray";
   Serial.printf("Plate probe GPIO %d, reservoir probe GPIO %d, servo GPIO %d, pump relay GPIO %d\n",
