@@ -20,6 +20,9 @@
     white blink  no Wi-Fi / hub unreachable
 
   BOOT button: tap to test the valve, hold 2 s to test the pump (no hub needed).
+  Serial Monitor (115200, send with Enter):
+    p = pump 3 s (checks the reservoir)   f = force pump 3 s (ignores the reservoir)
+    d = drain (valve)                     s = status of both probes and the relay pin
 */
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -114,9 +117,9 @@ void drain() {
 }
 
 // Returns "" if it pumped, or why it didn't / stopped early.
-String pump(uint32_t ms) {
+String pump(uint32_t ms, bool force = false) {
   if (PUMP_PIN < 0) return "no pump";
-  if (!readReservoir()) {
+  if (!force && !readReservoir()) {
     Serial.println("Pump: skipped, reservoir is empty");
     reservoirWet = false;
     return "reservoir empty";
@@ -130,7 +133,7 @@ String pump(uint32_t ms) {
   String why = "";
   while (millis() - t0 < ms) {
     delay(100);
-    dryReads = readReservoir() ? 0 : dryReads + 1;
+    dryReads = (force || readReservoir()) ? 0 : dryReads + 1;
     if (dryReads >= 5) {                   // dry for ~0.5 s: stop, don't run the pump dry
       why = "reservoir ran dry after " + String((millis() - t0) / 1000.0, 1) + "s";
       reservoirWet = false;
@@ -338,6 +341,20 @@ void loop() {
   if (millis() - lastPrint > 2000) {
     lastPrint = millis();
     Serial.printf("plate: %s | reservoir: %s\n", wet ? "WET" : "dry", RESERVOIR_PIN < 0 ? "n/a" : (reservoirWet ? "water" : "EMPTY"));
+  }
+
+  // Serial commands for testing.
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == 'p') { String w = pump(3000); Serial.printf("Pump test: %s\n", w.length() ? w.c_str() : "ran 3 s"); }
+    else if (c == 'f') { Serial.println("FORCE pump (ignoring reservoir)"); pump(3000, true); }
+    else if (c == 'd') { drain(); }
+    else if (c == 's') {
+      Serial.printf("plate GPIO %d: %s | reservoir GPIO %d: %s | pump relay GPIO %d, on = %s\n",
+                    PROBE_PIN, probeWet(PROBE_PIN) ? "WET" : "dry",
+                    RESERVOIR_PIN, RESERVOIR_PIN < 0 ? "n/a" : (readReservoir() ? "WET" : "dry"),
+                    PUMP_PIN, PUMP_ACTIVE_HIGH ? "HIGH" : "LOW");
+    }
   }
 
   // BOOT button: tap = valve test, hold 2 s = pump test.
