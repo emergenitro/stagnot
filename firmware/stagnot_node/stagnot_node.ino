@@ -39,7 +39,7 @@ Servo valve;
 Preferences prefs;
 String deviceKey;
 bool isTray = false;
-bool analogProbe = false;
+bool reservoirWet = true;   // assume water until the reservoir probe says otherwise
 
 bool wet = false;
 int flipCount = 0;
@@ -79,21 +79,27 @@ void beep(int ms) {
   digitalWrite(BUZZER_PIN, LOW);
 }
 
-// ---------- probe ----------
-// The pull-up is only on while reading, so the copper isn't under constant current (less corrosion).
-bool readWet(int &raw) {
-  pinMode(PROBE_PIN, INPUT_PULLUP);
+// ---------- probes ----------
+// Digital wet/dry: the pull-up is only on while reading, so the copper isn't under constant current.
+bool probeWet(int pin) {
+  pinMode(pin, INPUT_PULLUP);
   delay(2);
-  bool isWet;
-  if (analogProbe) {
-    raw = analogRead(PROBE_PIN);
-    isWet = raw < WET_BELOW;
-  } else {
-    raw = digitalRead(PROBE_PIN);          // 1 = dry (pulled up), 0 = water pulling it to GND
-    isWet = raw == LOW;
-  }
-  pinMode(PROBE_PIN, INPUT);
-  return isWet;
+  int v = digitalRead(pin);                // HIGH = dry (pulled up), LOW = water pulling it to GND
+  pinMode(pin, INPUT);
+  return v == LOW;
+}
+
+bool readWet(int &raw) {
+  bool w = probeWet(PROBE_PIN);
+  raw = w ? 0 : 1;
+  return w;
+}
+
+bool readReservoir() {
+  if (RESERVOIR_PIN < 0) return true;
+  int hits = 0;                            // majority of 3 so a ripple doesn't flip it
+  for (int i = 0; i < 3; i++) { hits += probeWet(RESERVOIR_PIN); delay(5); }
+  return hits >= 2;
 }
 
 // ---------- valve ----------
@@ -107,15 +113,33 @@ void drain() {
   Serial.println("Valve: closed");
 }
 
-void pump(uint32_t ms) {
-  if (PUMP_PIN < 0) return;
+// Returns "" if it pumped, or why it didn't / stopped early.
+String pump(uint32_t ms) {
+  if (PUMP_PIN < 0) return "no pump";
+  if (!readReservoir()) {
+    Serial.println("Pump: skipped, reservoir is empty");
+    reservoirWet = false;
+    return "reservoir empty";
+  }
   ms = min(ms, (uint32_t)PUMP_MAX_MS);
   Serial.printf("Pump: on for %lu ms\n", ms);
   rgb(0, 30, 40);
   digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? HIGH : LOW);
-  delay(ms);
+  uint32_t t0 = millis();
+  int dryReads = 0;
+  String why = "";
+  while (millis() - t0 < ms) {
+    delay(100);
+    dryReads = readReservoir() ? 0 : dryReads + 1;
+    if (dryReads >= 5) {                   // dry for ~0.5 s: stop, don't run the pump dry
+      why = "reservoir ran dry after " + String((millis() - t0) / 1000.0, 1) + "s";
+      reservoirWet = false;
+      break;
+    }
+  }
   digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? LOW : HIGH);
-  Serial.println("Pump: off");
+  Serial.printf("Pump: off%s%s\n", why.length() ? ", " : "", why.c_str());
+  return why;
 }
 
 // ---------- network ----------
@@ -168,11 +192,12 @@ int postJson(const char *path, JsonDocument &body, JsonDocument &reply) {
   return code;
 }
 
-void ack(long commandId, bool ok) {
+void ack(long commandId, bool ok, const String &err = "") {
   JsonDocument body, reply;
   body["device_id"] = DEVICE_ID;
   body["command_id"] = commandId;
   body["ok"] = ok;
+  if (err.length()) body["error"] = err;
   postJson("/api/device/ack", body, reply);
 }
 
@@ -183,6 +208,7 @@ void report() {
   body["water"] = wet;
   body["raw"] = lastRaw;
   body["pump"] = PUMP_PIN >= 0;
+  if (RESERVOIR_PIN >= 0) body["reservoir"] = reservoirWet;
 
   lastReport = millis();
   int code = postJson("/api/device/readings", body, reply);
@@ -218,8 +244,10 @@ void report() {
       lastReport = 0;                      // report straight away so the hub sees the tray go dry
     } else if (kind == "water" && PUMP_PIN >= 0) {
       float secs = cmd["arg"] | 3.0;
-      pump((uint32_t)(secs * 1000));
-      ack(id, true);
+      String why = pump((uint32_t)(secs * 1000));
+      // Pumped at least partly = ok (with a note); never started = failed.
+      bool started = why != "reservoir empty" && why != "no pump";
+      ack(id, started, why);
       lastReport = 0;
     } else {
       ack(id, false);
@@ -247,8 +275,8 @@ void setup() {
   Serial.printf("\n\nStagnot node \"%s\" (%s)\n", DEVICE_ID, DEVICE_TYPE);
 
   isTray = String(DEVICE_TYPE) == "tray";
-  analogProbe = digitalPinToAnalogChannel(PROBE_PIN) >= 0;
-  Serial.printf("Probe on GPIO %d, read as %s\n", PROBE_PIN, analogProbe ? "analog" : "digital (wet/dry)");
+  Serial.printf("Plate probe GPIO %d, reservoir probe GPIO %d, servo GPIO %d, pump relay GPIO %d\n",
+                PROBE_PIN, RESERVOIR_PIN, SERVO_PIN, PUMP_PIN);
 
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
   if (BUZZER_PIN >= 0) pinMode(BUZZER_PIN, OUTPUT);
@@ -275,6 +303,7 @@ void setup() {
   loadKey();
   ensureWifi();
   wet = readWet(lastRaw);
+  reservoirWet = readReservoir();
   report();
 }
 
@@ -282,6 +311,16 @@ void loop() {
   int raw;
   bool now = readWet(raw);
   lastRaw = raw;
+
+  // Reservoir: report changes to the hub straight away.
+  if (RESERVOIR_PIN >= 0) {
+    bool r = readReservoir();
+    if (r != reservoirWet) {
+      reservoirWet = r;
+      Serial.printf("Reservoir: %s\n", r ? "has water" : "EMPTY");
+      lastReport = 0;
+    }
+  }
 
   // Debounce: 3 readings in a row before the state flips.
   if (now != wet) {
@@ -298,7 +337,7 @@ void loop() {
   static uint32_t lastPrint = 0;
   if (millis() - lastPrint > 2000) {
     lastPrint = millis();
-    Serial.printf("probe raw=%d -> %s\n", raw, wet ? "WET" : "dry");
+    Serial.printf("plate: %s | reservoir: %s\n", wet ? "WET" : "dry", RESERVOIR_PIN < 0 ? "n/a" : (reservoirWet ? "water" : "EMPTY"));
   }
 
   // BOOT button: tap = valve test, hold 2 s = pump test.
@@ -307,7 +346,8 @@ void loop() {
     while (digitalRead(BOOT_BUTTON) == LOW) delay(10);
     if (millis() - t0 >= 2000) {
       Serial.println("BOOT held: test pump");
-      pump(3000);
+      String why = pump(3000);
+      if (why.length()) Serial.printf("Pump test: %s\n", why.c_str());
     } else if (isTray) {
       Serial.println("BOOT tapped: test drain");
       drain();

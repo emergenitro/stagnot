@@ -10,15 +10,16 @@
 #define HUB_URL     "https://stagnot.karthik.lol"
 #define DEVICE_TYPE "tray"              // "tray" drains itself, "vase" only alerts
 
-// Water probe: two copper tape strips. One wire to GND, the other to PROBE_PIN.
-// Water bridges the strips and pulls the pin low.
-// GPIO 21 works: read as digital, wet/dry only. If you move to an ADC pin (GPIO 1-10, e.g. 4) you get a
-// tunable reading, but add a 100k resistor from that pin to 3V3, since the internal pull-up drops out in analog mode.
-#define PROBE_PIN        21
-#define WET_BELOW        2800           // ADC pins only: raw below this = wet (dry reads ~4095). Tune from Serial.
+// Plate probe: two copper tape strips on the tray plate. One wire to GND, the other to PROBE_PIN.
+// Water bridges the strips and pulls the pin LOW (read as digital wet/dry with the internal pull-up).
+#define PROBE_PIN        18
 
-// Servo signal on GPIO 18 (servo power on 5V and GND)
-#define SERVO_PIN        18
+// Reservoir probe: copper tape inside the reservoir, wired the same way (GND + this pin).
+// The pump won't run when it reads dry, and stops early if it goes dry mid-pump. -1 = no reservoir probe.
+#define RESERVOIR_PIN    13
+
+// Servo signal (servo power on 5V and GND)
+#define SERVO_PIN        2
 #define SERVO_CLOSED_DEG 0
 #define SERVO_OPEN_DEG   30             // how far the rotary valve turns to line up the holes
 #define DRAIN_OPEN_MS    8000           // how long the valve stays open

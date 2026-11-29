@@ -81,6 +81,11 @@ export async function waterNow(id) {
   const device = await ownedDevice(user.id, id);
   if (!device.has_pump) return;
   const db = createAdmin();
+  if (device.reservoir_wet === false) {
+    await db.from("events").insert({ device_id: id, kind: "water_skipped", reason: "Watering requested, but the reservoir is empty. Pump stays off." });
+    revalidatePath(`/devices/${id}`);
+    return;
+  }
   const secs = Number(device.pump_seconds) || 3;
   await db.from("commands").insert({ device_id: id, kind: "water", arg: secs, source: "manual" });
   await db.from("events").insert({ device_id: id, kind: "water_queued", reason: `Watering requested from the dashboard: pump for ${secs}s on the next check-in.` });

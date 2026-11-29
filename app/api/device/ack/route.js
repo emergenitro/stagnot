@@ -34,16 +34,25 @@ export async function POST(request) {
     } else {
       events.push({ kind: "drained", reason: "Valve opened. Tray drained into the sealed reservoir." });
       // Close the loop: send the drained water back up to the plant.
-      if (device.has_pump) {
+      if (device.has_pump && device.reservoir_wet !== false) {
         const secs = Number(device.pump_seconds) || 3;
         await db.from("commands").insert({ device_id: device.id, kind: "water", arg: secs, source: "auto" });
         events.push({ kind: "water_queued", reason: `Sending the drained water back to the plant: pump for ${secs}s.` });
       }
     }
   } else if (cmd.kind === "water") {
+    const err = String(body.error || "");
     if (success) {
-      await db.from("devices").update({ last_watered_at: now }).eq("id", device.id);
-      events.push({ kind: "watered", reason: `Pumped ${cmd.arg ?? "?"}s of water from the reservoir back to the plant.` });
+      await db.from("devices").update({ last_watered_at: now, ...(err.includes("ran dry") ? { reservoir_wet: false } : {}) }).eq("id", device.id);
+      events.push({
+        kind: "watered",
+        reason: err.includes("ran dry")
+          ? `Watered the plant, but the reservoir ${err.replace("reservoir ", "")}, so the pump stopped early.`
+          : `Pumped ${cmd.arg ?? "?"}s of water from the reservoir back to the plant.`,
+      });
+    } else if (err.includes("reservoir empty")) {
+      await db.from("devices").update({ reservoir_wet: false }).eq("id", device.id);
+      events.push({ kind: "water_skipped", reason: "Skipped watering: the reservoir is empty, so the pump stayed off." });
     } else {
       events.push({ kind: "drain_failed", reason: `The pump reported a problem${why}` });
     }

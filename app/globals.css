@@ -197,7 +197,7 @@ a.card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); bord
 .log li:first-child { border-top: 0; padding-top: 0; }
 .log .dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--p-surface); color: var(--p-muted); }
 .log .dot svg { width: 12px; height: 12px; }
-.log .k-alert .dot, .log .k-drain_failed .dot { background: var(--due-soft); color: var(--due); }
+.log .k-alert .dot, .log .k-drain_failed .dot, .log .k-water_skipped .dot, .log .k-reservoir_empty .dot { background: var(--due-soft); color: var(--due); }
 .log .k-drain_queued .dot, .log .k-drained .dot { background: var(--ok-soft); color: var(--ok); }
 .log .k-rain_hold .dot { background: #e3edf8; color: #2f5f93; }
 .log .k-detected .dot, .log .k-watered .dot, .log .k-water_queued .dot { background: var(--p-accent-soft); color: var(--p-accent); }
