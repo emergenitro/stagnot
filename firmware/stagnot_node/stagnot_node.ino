@@ -16,9 +16,10 @@
     amber        change due
     red          breeding risk
     purple       draining
+    cyan         pumping water back to the plant
     white blink  no Wi-Fi / hub unreachable
 
-  Press the BOOT button any time to test the valve without the hub.
+  BOOT button: tap to test the valve, hold 2 s to test the pump (no hub needed).
 */
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -105,6 +106,17 @@ void drain() {
   Serial.println("Valve: closed");
 }
 
+void pump(uint32_t ms) {
+  if (PUMP_PIN < 0) return;
+  ms = min(ms, (uint32_t)PUMP_MAX_MS);
+  Serial.printf("Pump: on for %lu ms\n", ms);
+  rgb(0, 30, 40);
+  digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? HIGH : LOW);
+  delay(ms);
+  digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? LOW : HIGH);
+  Serial.println("Pump: off");
+}
+
 // ---------- network ----------
 void ensureWifi() {
   if (WiFi.status() == WL_CONNECTED) return;
@@ -169,6 +181,7 @@ void report() {
   body["type"] = DEVICE_TYPE;
   body["water"] = wet;
   body["raw"] = lastRaw;
+  body["pump"] = PUMP_PIN >= 0;
 
   lastReport = millis();
   int code = postJson("/api/device/readings", body, reply);
@@ -202,6 +215,11 @@ void report() {
       drain();
       ack(id, true);
       lastReport = 0;                      // report straight away so the hub sees the tray go dry
+    } else if (kind == "water" && PUMP_PIN >= 0) {
+      float secs = cmd["arg"] | 3.0;
+      pump((uint32_t)(secs * 1000));
+      ack(id, true);
+      lastReport = 0;
     } else {
       ack(id, false);
     }
@@ -233,6 +251,10 @@ void setup() {
 
   pinMode(BOOT_BUTTON, INPUT_PULLUP);
   if (BUZZER_PIN >= 0) pinMode(BUZZER_PIN, OUTPUT);
+  if (PUMP_PIN >= 0) {
+    pinMode(PUMP_PIN, OUTPUT);
+    digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? LOW : HIGH);   // pump off at boot
+  }
   analogReadResolution(12);
   rgb(0, 0, 0);
 
@@ -272,11 +294,17 @@ void loop() {
     Serial.printf("probe raw=%d -> %s\n", raw, wet ? "WET" : "dry");
   }
 
-  // BOOT button: local valve test.
-  if (isTray && digitalRead(BOOT_BUTTON) == LOW) {
-    Serial.println("BOOT pressed: test drain");
-    drain();
+  // BOOT button: tap = valve test, hold 2 s = pump test.
+  if (digitalRead(BOOT_BUTTON) == LOW) {
+    uint32_t t0 = millis();
     while (digitalRead(BOOT_BUTTON) == LOW) delay(10);
+    if (millis() - t0 >= 2000) {
+      Serial.println("BOOT held: test pump");
+      pump(3000);
+    } else if (isTray) {
+      Serial.println("BOOT tapped: test drain");
+      drain();
+    }
   }
 
   if (lastReport == 0 || millis() - lastReport >= checkEveryMs) report();

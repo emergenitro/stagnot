@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
-import { drainNow, markChanged, releaseDevice, updateDevice } from "../../actions";
+import { drainNow, markChanged, releaseDevice, updateDevice, waterNow } from "../../actions";
 import { DeviceHero } from "@/components/device-hero";
 import { EventLog } from "@/components/event-log";
 import { WaterChart } from "@/components/water-chart";
@@ -24,7 +24,7 @@ export default async function DevicePage({ params }) {
     supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
     supabase.from("events").select("*").eq("device_id", id).order("created_at", { ascending: false }).limit(40),
     supabase.from("readings").select("wet, level, created_at").eq("device_id", id).order("created_at", { ascending: false }).limit(200),
-    supabase.from("commands").select("id", { count: "exact", head: true }).eq("device_id", id).in("status", ["pending", "sent"]),
+    supabase.from("commands").select("id", { count: "exact", head: true }).eq("device_id", id).eq("kind", "drain").in("status", ["pending", "sent"]),
   ]);
 
   const isTray = device.type === "tray";
@@ -46,9 +46,16 @@ export default async function DevicePage({ params }) {
         <div className="stack">
           <DeviceHero device={device} profile={profile} pending={pending || 0}>
             {isTray ? (
-              <form action={drainNow.bind(null, device.id)}>
-                <button className="btn btn-primary btn-sm">Drain now</button>
-              </form>
+              <>
+                {device.has_pump && (
+                  <form action={waterNow.bind(null, device.id)}>
+                    <button className="btn btn-ghost btn-sm">Water plant</button>
+                  </form>
+                )}
+                <form action={drainNow.bind(null, device.id)}>
+                  <button className="btn btn-primary btn-sm">Drain now</button>
+                </form>
+              </>
             ) : (
               <form action={markChanged.bind(null, device.id)}>
                 <button className="btn btn-ghost btn-sm">I changed the water</button>

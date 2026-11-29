@@ -50,4 +50,7 @@ export const EVENT_ICON = {
   drained: ArrowDownIcon,
   drain_failed: BellIcon,
   rain_hold: CloudIcon,
+  water_queued: DropIcon,
+  watered: DropIcon,
+  water_adjusted: ResetIcon,
 };

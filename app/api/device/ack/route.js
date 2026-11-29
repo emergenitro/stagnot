@@ -11,25 +11,44 @@ export async function POST(request) {
   }
   const auth = await authDevice(request, body);
   if (auth.error) return NextResponse.json({ ok: false, error: auth.error }, { status: auth.status });
+  const device = auth.device;
 
   const db = createAdmin();
-  const id = Number(body.command_id);
+  const now = new Date().toISOString();
   const success = body.ok !== false;
   const { data: cmd } = await db
     .from("commands")
-    .update({ status: success ? "done" : "failed", done_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("device_id", auth.device.id)
-    .select("id, kind")
+    .update({ status: success ? "done" : "failed", done_at: now })
+    .eq("id", Number(body.command_id))
+    .eq("device_id", device.id)
+    .select("id, kind, arg")
     .maybeSingle();
   if (!cmd) return NextResponse.json({ ok: false, error: "no such command" }, { status: 404 });
 
-  await db.from("events").insert({
-    device_id: auth.device.id,
-    kind: success ? "drained" : "drain_failed",
-    reason: success
-      ? "Valve opened. Tray drained into the sealed reservoir."
-      : `The tray reported the drain failed${body.error ? `: ${String(body.error).slice(0, 120)}` : "."}`,
-  });
+  const why = body.error ? `: ${String(body.error).slice(0, 120)}` : ".";
+  const events = [];
+
+  if (cmd.kind === "drain") {
+    if (!success) {
+      events.push({ kind: "drain_failed", reason: `The tray reported the drain failed${why}` });
+    } else {
+      events.push({ kind: "drained", reason: "Valve opened. Tray drained into the sealed reservoir." });
+      // Close the loop: send the drained water back up to the plant.
+      if (device.has_pump) {
+        const secs = Number(device.pump_seconds) || 3;
+        await db.from("commands").insert({ device_id: device.id, kind: "water", arg: secs, source: "auto" });
+        events.push({ kind: "water_queued", reason: `Sending the drained water back to the plant: pump for ${secs}s.` });
+      }
+    }
+  } else if (cmd.kind === "water") {
+    if (success) {
+      await db.from("devices").update({ last_watered_at: now }).eq("id", device.id);
+      events.push({ kind: "watered", reason: `Pumped ${cmd.arg ?? "?"}s of water from the reservoir back to the plant.` });
+    } else {
+      events.push({ kind: "drain_failed", reason: `The pump reported a problem${why}` });
+    }
+  }
+
+  if (events.length) await db.from("events").insert(events.map((e) => ({ device_id: device.id, ...e })));
   return NextResponse.json({ ok: true });
 }

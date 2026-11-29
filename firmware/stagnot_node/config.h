@@ -23,5 +23,11 @@
 #define SERVO_OPEN_DEG   30             // how far the rotary valve turns to line up the holes
 #define DRAIN_OPEN_MS    8000           // how long the valve stays open
 
+// Pump (reservoir back to the plant), switched by the relay module. -1 = no pump.
+// Relay: S/IN -> PUMP_PIN, + -> 5V, - -> GND. Pump power goes through the relay's COM/NO from its OWN supply.
+#define PUMP_PIN         17
+#define PUMP_ACTIVE_HIGH true           // most kit relays click on HIGH; flip to false if it runs backwards
+#define PUMP_MAX_MS      15000          // hard safety cap per watering, whatever the hub asks
+
 // Optional active buzzer module; -1 = none
 #define BUZZER_PIN       -1

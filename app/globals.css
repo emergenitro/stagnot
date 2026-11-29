@@ -200,7 +200,8 @@ a.card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); bord
 .log .k-alert .dot, .log .k-drain_failed .dot { background: var(--due-soft); color: var(--due); }
 .log .k-drain_queued .dot, .log .k-drained .dot { background: var(--ok-soft); color: var(--ok); }
 .log .k-rain_hold .dot { background: #e3edf8; color: #2f5f93; }
-.log .k-detected .dot { background: var(--p-accent-soft); color: var(--p-accent); }
+.log .k-detected .dot, .log .k-watered .dot, .log .k-water_queued .dot { background: var(--p-accent-soft); color: var(--p-accent); }
+.log .k-water_adjusted .dot { background: #e3edf8; color: #2f5f93; }
 .log p { margin: 0; line-height: 1.45; }
 .log time { display: block; color: var(--p-muted); font-size: 12px; margin-top: 2px; }
 .log .who { font-weight: 500; }

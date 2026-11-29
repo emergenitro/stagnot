@@ -49,9 +49,11 @@ export async function updateDevice(id, _prev, formData) {
   const alert = hours(formData.get("alert_hours"), device.alert_hours);
   const danger = Math.max(alert, hours(formData.get("danger_hours"), device.danger_hours));
   const drain = hours(formData.get("drain_hours"), device.drain_hours);
+  const pumpRaw = Number(formData.get("pump_seconds"));
+  const pump = Number.isFinite(pumpRaw) && pumpRaw >= 0.5 && pumpRaw <= 15 ? pumpRaw : device.pump_seconds;
   await createAdmin()
     .from("devices")
-    .update({ name, alert_hours: alert, danger_hours: danger, drain_hours: drain, last_alert_level: 0 })
+    .update({ name, alert_hours: alert, danger_hours: danger, drain_hours: drain, pump_seconds: pump, last_alert_level: 0 })
     .eq("id", id);
   revalidatePath(`/devices/${id}`);
   return { ok: "Saved." };
@@ -64,6 +66,17 @@ export async function drainNow(id) {
   const db = createAdmin();
   await db.from("commands").insert({ device_id: id, kind: "drain", source: "manual" });
   await db.from("events").insert({ device_id: id, kind: "drain_queued", reason: "Drain requested from the dashboard. The tray picks it up on its next check-in." });
+  revalidatePath(`/devices/${id}`);
+}
+
+export async function waterNow(id) {
+  const user = await requireUser();
+  const device = await ownedDevice(user.id, id);
+  if (!device.has_pump) return;
+  const db = createAdmin();
+  const secs = Number(device.pump_seconds) || 3;
+  await db.from("commands").insert({ device_id: id, kind: "water", arg: secs, source: "manual" });
+  await db.from("events").insert({ device_id: id, kind: "water_queued", reason: `Watering requested from the dashboard: pump for ${secs}s on the next check-in.` });
   revalidatePath(`/devices/${id}`);
 }
 

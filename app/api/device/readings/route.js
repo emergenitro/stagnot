@@ -29,7 +29,7 @@ export async function POST(request) {
   const reading = { device_id: device.id, wet: truthy(body.water), level, raw, device_ts: deviceTs };
   await createAdmin().from("readings").insert(reading);
 
-  const result = await think(device, reading);
+  const result = await think(device, reading, { pump: typeof body.pump === "boolean" ? body.pump : undefined });
 
   return NextResponse.json({
     ok: true,
