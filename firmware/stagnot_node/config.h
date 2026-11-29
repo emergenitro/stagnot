@@ -25,8 +25,8 @@
 
 // Pump (reservoir back to the plant), switched by the relay module. -1 = no pump.
 // Relay: S/IN -> PUMP_PIN, + -> 5V, - -> GND. Pump power goes through the relay's COM/NO from its OWN supply.
-#define PUMP_PIN         17
-#define PUMP_ACTIVE_HIGH true           // most kit relays click on HIGH; flip to false if it runs backwards
+#define PUMP_PIN         4 
+#define PUMP_ACTIVE_HIGH true           // HIGH on the pin = relay on = pump runs
 #define PUMP_MAX_MS      15000          // hard safety cap per watering, whatever the hub asks
 
 // Onboard RGB LED: GPIO 38 on DevKitC-1 v1.1, GPIO 48 on v1.0
