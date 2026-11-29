@@ -92,6 +92,17 @@ export async function waterNow(id) {
   revalidatePath(`/devices/${id}`);
 }
 
+export async function forceWater(id) {
+  const user = await requireUser();
+  const device = await ownedDevice(user.id, id);
+  if (!device.has_pump) return;
+  const db = createAdmin();
+  const secs = Number(device.pump_seconds) || 3;
+  await db.from("commands").insert({ device_id: id, kind: "water_force", arg: secs, source: "manual" });
+  await db.from("events").insert({ device_id: id, kind: "water_queued", reason: `Forced watering from the dashboard: pump for ${secs}s, ignoring the reservoir probe.` });
+  revalidatePath(`/devices/${id}`);
+}
+
 export async function markChanged(id) {
   const user = await requireUser();
   const device = await ownedDevice(user.id, id);

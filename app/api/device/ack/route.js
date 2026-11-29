@@ -40,7 +40,7 @@ export async function POST(request) {
         events.push({ kind: "water_queued", reason: `Sending the drained water back to the plant: pump for ${secs}s.` });
       }
     }
-  } else if (cmd.kind === "water") {
+  } else if (cmd.kind === "water" || cmd.kind === "water_force") {
     const err = String(body.error || "");
     if (success) {
       await db.from("devices").update({ last_watered_at: now, ...(err.includes("ran dry") ? { reservoir_wet: false } : {}) }).eq("id", device.id);
@@ -48,7 +48,7 @@ export async function POST(request) {
         kind: "watered",
         reason: err.includes("ran dry")
           ? `Watered the plant, but the reservoir ${err.replace("reservoir ", "")}, so the pump stopped early.`
-          : `Pumped ${cmd.arg ?? "?"}s of water from the reservoir back to the plant.`,
+          : `Pumped ${cmd.arg ?? "?"}s of water from the reservoir back to the plant${cmd.kind === "water_force" ? " (forced)" : ""}.`,
       });
     } else if (err.includes("reservoir empty")) {
       await db.from("devices").update({ reservoir_wet: false }).eq("id", device.id);

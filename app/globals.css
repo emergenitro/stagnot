@@ -126,6 +126,8 @@ a.card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); bord
 .btn-primary:hover { background: #0a6570; }
 .btn-ghost { background: var(--p-card); color: var(--p-ink); border-color: var(--p-line); }
 .btn-ghost:hover { border-color: #b9c5ca; }
+.btn-dashed { background: transparent; color: var(--p-muted); border: 1.5px dashed #b9c5ca; }
+.btn-dashed:hover { color: var(--p-ink); border-color: var(--p-muted); }
 .btn-danger { background: var(--p-card); color: var(--danger); border-color: #efc9c5; }
 .btn-danger:hover { background: var(--danger-soft); }
 .btn-block { width: 100%; height: 46px; }

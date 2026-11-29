@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getUser } from "@/lib/supabase/server";
-import { drainNow, markChanged, releaseDevice, updateDevice, waterNow } from "../../actions";
+import { drainNow, forceWater, markChanged, releaseDevice, updateDevice, waterNow } from "../../actions";
 import { DeviceHero } from "@/components/device-hero";
 import { EventLog } from "@/components/event-log";
 import { WaterChart } from "@/components/water-chart";
@@ -48,9 +48,14 @@ export default async function DevicePage({ params }) {
             {isTray ? (
               <>
                 {device.has_pump && (
-                  <form action={waterNow.bind(null, device.id)}>
-                    <button className="btn btn-ghost btn-sm">Water plant</button>
-                  </form>
+                  <>
+                    <form action={forceWater.bind(null, device.id)}>
+                      <button className="btn btn-dashed btn-sm" title="Pumps even if the reservoir probe reads empty">Force water</button>
+                    </form>
+                    <form action={waterNow.bind(null, device.id)}>
+                      <button className="btn btn-ghost btn-sm">Water plant</button>
+                    </form>
+                  </>
                 )}
                 <form action={drainNow.bind(null, device.id)}>
                   <button className="btn btn-primary btn-sm">Drain now</button>

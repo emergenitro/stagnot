@@ -245,9 +245,9 @@ void report() {
       drain();
       ack(id, true);
       lastReport = 0;                      // report straight away so the hub sees the tray go dry
-    } else if (kind == "water" && PUMP_PIN >= 0) {
+    } else if ((kind == "water" || kind == "water_force") && PUMP_PIN >= 0) {
       float secs = cmd["arg"] | 3.0;
-      String why = pump((uint32_t)(secs * 1000));
+      String why = pump((uint32_t)(secs * 1000), kind == "water_force");
       // Pumped at least partly = ok (with a note); never started = failed.
       bool started = why != "reservoir empty" && why != "no pump";
       ack(id, started, why);
