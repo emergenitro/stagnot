@@ -29,5 +29,8 @@
 #define PUMP_ACTIVE_HIGH true           // most kit relays click on HIGH; flip to false if it runs backwards
 #define PUMP_MAX_MS      15000          // hard safety cap per watering, whatever the hub asks
 
+// Onboard RGB LED: GPIO 38 on DevKitC-1 v1.1, GPIO 48 on v1.0
+#define RGB_PIN          38
+
 // Optional active buzzer module; -1 = none
 #define BUZZER_PIN       -1

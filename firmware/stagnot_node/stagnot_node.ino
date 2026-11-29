@@ -29,9 +29,6 @@
 #include <ESP32Servo.h>
 #include "config.h"
 
-#ifndef RGB_BUILTIN
-#define RGB_BUILTIN 48          // DevKitC-1 v1.0 uses GPIO 48, v1.1 uses GPIO 38
-#endif
 #define BOOT_BUTTON 0
 
 Servo valve;
@@ -55,9 +52,9 @@ uint32_t lastBeep = 0;
 // ---------- LED ----------
 void rgb(uint8_t r, uint8_t g, uint8_t b) {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
-  rgbLedWrite(RGB_BUILTIN, r, g, b);
+  rgbLedWrite(RGB_PIN, r, g, b);
 #else
-  neopixelWrite(RGB_BUILTIN, r, g, b);
+  neopixelWrite(RGB_PIN, r, g, b);
 #endif
 }
 
@@ -256,6 +253,12 @@ void setup() {
     digitalWrite(PUMP_PIN, PUMP_ACTIVE_HIGH ? LOW : HIGH);   // pump off at boot
   }
   analogReadResolution(12);
+
+  // LED self-test: red, green, blue. If you don't see this, RGB_PIN is wrong.
+  Serial.printf("LED test on GPIO %d\n", RGB_PIN);
+  rgb(60, 0, 0); delay(300);
+  rgb(0, 60, 0); delay(300);
+  rgb(0, 0, 60); delay(300);
   rgb(0, 0, 0);
 
   if (isTray) {
